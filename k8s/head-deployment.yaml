@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-ray-head
+  namespace: joey-chuang
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm-ray-head
+  template:
+    metadata:
+      labels:
+        app: vllm-ray-head
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      containers:
+      - name: ray-head
+        image: vllm/vllm-openai:v0.10.6
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          echo "Starting Ray head..."
+          ray start --head --port=6379 --dashboard-host=0.0.0.0 &
+          sleep 15
+          echo "Starting vLLM server..."
+          python3 -m vllm.entrypoints.openai.api_server \
+            --model deepseek-ai/DeepSeek-R1-Distill-Llama-70B \
+            --distributed-executor-backend ray \
+            --tensor-parallel-size 1 \
+            --pipeline-parallel-size 2 \
+            --host 0.0.0.0 \
+            --port 8000 \
+            --trust-remote-code
+        env:
+        - name: VLLM_HOST_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: HF_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: hf-secret
+              key: HF_TOKEN
+        ports:
+        - containerPort: 6379
+          name: ray
+        - containerPort: 8265
+          name: dashboard
+        - containerPort: 8000
+          name: http
+        resources:
+          requests:
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            cpu: "4"
+            memory: 16Gi
+        volumeMounts:
+        - name: shm
+          mountPath: /dev/shm
+      volumes:
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Gi

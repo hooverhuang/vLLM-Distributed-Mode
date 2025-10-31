@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-ray-worker-2
+  namespace: joey-chuang
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm-ray-worker
+      worker-id: "2"
+  template:
+    metadata:
+      labels:
+        app: vllm-ray-worker
+        worker-id: "2"
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      containers:
+      - name: ray-worker
+        image: vllm/vllm-openai:v0.10.6
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          ray start --address=vllm-ray-head-svc.joey-chuang.svc.cluster.local:6379 --block &
+          tail -f /dev/null
+        env:
+        - name: VLLM_HOST_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: HF_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: hf-secret
+              key: HF_TOKEN
+        - name: NCCL_SOCKET_IFNAME
+          value: "eth0"
+        - name: NCCL_IB_DISABLE
+          value: "0"
+        resources:
+          limits:
+            nvidia.com/gpu: 1
+            cpu: "16"
+            memory: 64Gi
+          requests:
+            nvidia.com/gpu: 1
+            cpu: "8"
+            memory: 32Gi
+        volumeMounts:
+        - name: shm
+          mountPath: /dev/shm
+      volumes:
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Gi
